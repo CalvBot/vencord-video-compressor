@@ -695,18 +695,31 @@ function runYtDlp(ytdlp: string, args: string[]) {
     });
 }
 
+/** Browsers yt-dlp can take cookies from, where their profiles are on Windows. Firefox's always work. */
+const BROWSERS: [string, string][] = [
+    ["firefox", join(process.env.APPDATA ?? "", "Mozilla", "Firefox", "Profiles")],
+    ["edge", join(process.env.LOCALAPPDATA ?? "", "Microsoft", "Edge", "User Data")],
+    ["chrome", join(process.env.LOCALAPPDATA ?? "", "Google", "Chrome", "User Data")],
+    ["brave", join(process.env.LOCALAPPDATA ?? "", "BraveSoftware", "Brave-Browser", "User Data")],
+    ["vivaldi", join(process.env.LOCALAPPDATA ?? "", "Vivaldi", "User Data")],
+    ["opera", join(process.env.APPDATA ?? "", "Opera Software", "Opera Stable")],
+];
+
 /**
  * Downloads the video a link points to with yt-dlp, as an MP4 Discord can play (H.264 where the
  * site has it, at most 1080p), into the compressor's temp folder. The answer's id works like
  * createInput's: it can be read with readChunk, or opened in the compressor without copying.
+ *
+ * `cookies`: "off", "auto" (first without, then with each installed browser's cookies, for videos
+ * a site only shows to people logged in or that it blocks as a bot), or one browser's name.
  */
-export async function fetchWithYtDlp(_: IpcMainInvokeEvent, link: string, configuredPath: string) {
+export async function fetchWithYtDlp(_: IpcMainInvokeEvent, link: string, configuredPath: string, cookies: string) {
     if (!/^https?:\/\/\S+$/i.test(link)) throw new Error("That isn't a link.");
     const { ffmpeg } = tools(configuredPath);
     const ytdlp = await ytDlp();
     await mkdir(WORK_DIR, { recursive: true });
     const id = newId();
-    const args = [
+    const args = (browser: string | null) => [
         "--no-playlist", "--no-progress", "--no-warnings", "--no-simulate",
         "-f", "bv*+ba/b",
         "-S", "res:1080,vcodec:h264,acodec:aac,ext:mp4:m4a",
@@ -714,21 +727,36 @@ export async function fetchWithYtDlp(_: IpcMainInvokeEvent, link: string, config
         "--max-filesize", "500M",
         "--ffmpeg-location", ffmpeg,
         // YouTube needs a JavaScript runtime; these are used when installed (deno is yt-dlp's default)
-        "--js-runtimes", "deno,node",
+        "--js-runtimes", "deno", "--js-runtimes", "node",
+        ...(browser ? ["--cookies-from-browser", browser] : []),
         "--print", "before_dl:%(title)s",
         "--print", "after_move:filepath",
         "-o", join(WORK_DIR, `${id}-in.%(ext)s`),
         "--", link,
     ];
-    let out: string;
-    try {
-        out = await runYtDlp(ytdlp, args);
-    } catch (e) {
-        // Sites change often and yt-dlp keeps up; the plugin's own copy can update itself and try again
-        if (ytdlp !== OWN_YTDLP) throw e;
-        await runYtDlp(ytdlp, ["-U"]).catch(() => { });
-        out = await runYtDlp(ytdlp, args);
+    const tries: (string | null)[] =
+        cookies === "auto" ? [null, ...BROWSERS.filter(([, dir]) => existsSync(dir)).map(([name]) => name)]
+            : [cookies === "off" ? null : cookies];
+
+    let out: string | null = null;
+    let firstError: unknown = null;
+    for (const browser of tries) {
+        try {
+            out = await runYtDlp(ytdlp, args(browser));
+            break;
+        } catch (e) {
+            firstError ??= e;
+            // Sites change often and yt-dlp keeps up; the plugin's own copy can update itself and try again
+            if (browser === tries[0] && ytdlp === OWN_YTDLP) {
+                await runYtDlp(ytdlp, ["-U"]).catch(() => { });
+                try {
+                    out = await runYtDlp(ytdlp, args(browser));
+                    break;
+                } catch { }
+            }
+        }
     }
+    if (out == null) throw firstError;
     const [title = "video", path = ""] = out.trim().split(/\r?\n/);
     if (!path || !existsSync(path) || !path.startsWith(WORK_DIR)) throw new Error("yt-dlp didn't save a video (over 500 MB, or the link has none).");
     files.set(id, path);

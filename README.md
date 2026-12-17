@@ -34,7 +34,11 @@ files.
 - X and Pinterest are fetched directly. Every other site goes through
   [yt-dlp](https://github.com/yt-dlp/yt-dlp): the plugin uses yours if it's installed, or fetches its
   own copy the first time and updates it when a site stops working.
-- YouTube also needs [Deno](https://deno.com/) (`winget install DenoLand.Deno`) for yt-dlp to work.
+- YouTube also needs [Deno](https://deno.com/) (`winget install DenoLand.Deno`) or Node.js for yt-dlp to
+  work reliably.
+- When a site refuses (a login-only video, or YouTube's "confirm you're not a bot"), it tries again
+  with your browser's cookies: each browser you have, Firefox first (setting: `shareCookies`).
+  Chrome's and Edge's cookies often can't be read, so Firefox is the one to stay logged in on.
 - Videos come as MP4 at up to 1080p. Anything over 500 MB is refused.
 - GIFs from X are posted as GIF files (setting: `realGifs`). If one would be over 10 MB, the MP4 is
   posted instead.

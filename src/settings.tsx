@@ -131,6 +131,20 @@ export const settings = definePluginSettings({
         description: "/share: post a GIF from X as a GIF file. X only has GIFs as MP4 videos, so this converts them (the file is larger). When off, the MP4 is posted.",
         default: true,
     },
+    shareCookies: {
+        type: OptionType.SELECT,
+        description: "/share: your browser's cookies, for videos a site only shows when you're logged in or blocks as a bot (YouTube's \"Sign in to confirm you're not a bot\"). Auto tries without first, then each browser you have. Firefox's always work; Chrome's and Edge's often can't be read.",
+        options: [
+            { label: "Auto", value: "auto", default: true },
+            { label: "Off", value: "off" },
+            { label: "Firefox", value: "firefox" },
+            { label: "Edge", value: "edge" },
+            { label: "Chrome", value: "chrome" },
+            { label: "Brave", value: "brave" },
+            { label: "Vivaldi", value: "vivaldi" },
+            { label: "Opera", value: "opera" },
+        ],
+    },
     sharedSettingsMoved: {
         type: OptionType.BOOLEAN,
         description: "The old ShareMedia plugin's settings have been copied",

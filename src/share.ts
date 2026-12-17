@@ -80,7 +80,7 @@ async function share(link: string, edit: boolean, channel: Channel) {
 
     if (!/^https?:\/\//i.test(link)) return say("That isn't a link.");
     say("Downloading the video…");
-    const got = await Native.fetchWithYtDlp(link, settings.store.ffmpegPath);
+    const got = await Native.fetchWithYtDlp(link, settings.store.ffmpegPath, settings.store.shareCookies);
     let handedToWindow = false;
     try {
         const parts: BlobPart[] = [];
