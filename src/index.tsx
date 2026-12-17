@@ -18,7 +18,7 @@ import { openCompressModal } from "./CompressModal";
 import { cancelJob, dismissJob, onUploadComplete, onUploadError, useJob } from "./jobs";
 import { formatBytes, getUploadLimit, isOwnFile, isVideo } from "./limits";
 import { settings } from "./settings";
-import { shareCommand } from "./share";
+import { shareCommands } from "./share";
 
 const cl = classNameFactory("vc-vidcomp-");
 
@@ -95,7 +95,7 @@ export default definePlugin({
     authors: [{ name: "CalvBot", id: 0n }],
     settings,
 
-    commands: [shareCommand],
+    commands: shareCommands,
 
 
     patches: [

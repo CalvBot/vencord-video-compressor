@@ -686,11 +686,41 @@ function ytDlpError(stderr: string) {
     return (lines.pop() ?? stderr.trim().split(/\r?\n/).pop() ?? "").replace(/^ERROR:\s*(\[[^\]]+\]\s*)?/, "");
 }
 
-function runYtDlp(ytdlp: string, args: string[]) {
+/** How far each /share download has got, by the job name the renderer passed: "video 42%" and so on */
+const progress = new Map<string, string>();
+
+export function ytDlpProgress(_: IpcMainInvokeEvent, job: string) {
+    return progress.get(job) ?? "";
+}
+
+function runYtDlp(ytdlp: string, args: string[], job?: string) {
     return new Promise<string>((resolve, reject) => {
-        execFile(ytdlp, args, { windowsHide: true, timeout: 15 * 60_000, maxBuffer: 16 * 1024 * 1024 }, (err, stdout, stderr) => {
-            if (err) reject(new Error(ytDlpError(String(stderr)) || err.message));
-            else resolve(String(stdout));
+        const proc = spawn(ytdlp, args, { windowsHide: true });
+        let out = "", err = "", lineBuf = "";
+        const timer = setTimeout(() => proc.kill(), 15 * 60_000);
+        const onLine = (line: string) => {
+            const m = /^VCP (\S+) +([\d.]+)%/.exec(line.trim());
+            if (m) { if (job) progress.set(job, `${m[1] === "none" ? "audio" : "video"} ${Math.floor(+m[2])}%`); return true; }
+            if (job && /\[Merger\]|\[VideoConvertor\]|\[FixupM3u8\]/.test(line)) progress.set(job, "merge");
+            return false;
+        };
+        proc.stdout.on("data", d => {
+            lineBuf += d;
+            const lines = lineBuf.split(/\r?\n|\r/);
+            lineBuf = lines.pop()!;
+            for (const l of lines) if (!onLine(l)) out += l + "\n";
+        });
+        proc.stderr.on("data", d => {
+            err += d;
+            String(d).split(/\r?\n|\r/).forEach(onLine);
+            if (err.length > 1 << 20) err = err.slice(-(1 << 19));
+        });
+        proc.on("error", e => { clearTimeout(timer); reject(e); });
+        proc.on("close", code => {
+            clearTimeout(timer);
+            if (lineBuf && !onLine(lineBuf)) out += lineBuf;
+            if (code === 0) resolve(out);
+            else reject(new Error(ytDlpError(err) || `yt-dlp stopped (code ${code}).`));
         });
     });
 }
@@ -713,14 +743,24 @@ const BROWSERS: [string, string][] = [
  * `cookies`: "off", "auto" (first without, then with each installed browser's cookies, for videos
  * a site only shows to people logged in or that it blocks as a bot), or one browser's name.
  */
-export async function fetchWithYtDlp(_: IpcMainInvokeEvent, link: string, configuredPath: string, cookies: string) {
+export async function fetchWithYtDlp(_: IpcMainInvokeEvent, link: string, configuredPath: string, cookies: string, job: string) {
+    try {
+        return await fetchWithYtDlpInner(link, configuredPath, cookies, job);
+    } finally {
+        progress.delete(job);
+    }
+}
+
+async function fetchWithYtDlpInner(link: string, configuredPath: string, cookies: string, job: string) {
     if (!/^https?:\/\/\S+$/i.test(link)) throw new Error("That isn't a link.");
     const { ffmpeg } = tools(configuredPath);
     const ytdlp = await ytDlp();
     await mkdir(WORK_DIR, { recursive: true });
     const id = newId();
     const args = (browser: string | null) => [
-        "--no-playlist", "--no-progress", "--no-warnings", "--no-simulate",
+        "--no-playlist", "--no-warnings", "--no-simulate", "--color", "no_color",
+        // One line per update, which the renderer shows as a bar; vcodec "none" means the audio part
+        "--progress", "--newline", "--progress-template", "download:VCP %(info.vcodec)s %(progress._percent_str)s",
         "-f", "bv*+ba/b",
         "-S", "res:1080,vcodec:h264,acodec:aac,ext:mp4:m4a",
         "--merge-output-format", "mp4",
@@ -742,7 +782,7 @@ export async function fetchWithYtDlp(_: IpcMainInvokeEvent, link: string, config
     let firstError: unknown = null;
     for (const browser of tries) {
         try {
-            out = await runYtDlp(ytdlp, args(browser));
+            out = await runYtDlp(ytdlp, args(browser), job);
             break;
         } catch (e) {
             firstError ??= e;
@@ -750,7 +790,7 @@ export async function fetchWithYtDlp(_: IpcMainInvokeEvent, link: string, config
             if (browser === tries[0] && ytdlp === OWN_YTDLP) {
                 await runYtDlp(ytdlp, ["-U"]).catch(() => { });
                 try {
-                    out = await runYtDlp(ytdlp, args(browser));
+                    out = await runYtDlp(ytdlp, args(browser), job);
                     break;
                 } catch { }
             }

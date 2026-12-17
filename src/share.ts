@@ -4,17 +4,18 @@
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
 
-// /share <link> [edit]: posts the video, GIF or images behind a link as files, so they play in
+// /share <link>: posts the video, GIF or images behind a link as files, so they play in
 // Discord itself and stay when the post is gone. Posts on X and pins on Pinterest are fetched
 // directly; anything else (YouTube, TikTok, Instagram, Reddit, Twitch clips...) with yt-dlp.
-// A video too big to upload, or any video with `edit`, opens the trim and compress window.
+// A video too big to upload opens the trim and compress window; /shareedit always opens it.
 
 import { ApplicationCommandInputType, ApplicationCommandOptionType, findOption, sendBotMessage } from "@api/Commands";
 import { Command } from "@vencord/discord-types";
+import { updateMessage } from "@api/MessageUpdater";
 import { Logger } from "@utils/Logger";
 import { PluginNative } from "@utils/types";
 import { Channel } from "@vencord/discord-types";
-import { DraftType, UploadHandler } from "@webpack/common";
+import { DraftType, FluxDispatcher, UploadHandler } from "@webpack/common";
 
 import { openCompressModal } from "./CompressModal";
 import { getUploadLimit, isVideo, MB } from "./limits";
@@ -66,58 +67,94 @@ function errText(e: unknown) {
     return String((e as Error)?.message ?? e).replace(/^Error invoking remote method '[^']+': (Error: )?/, "");
 }
 
+/** A bar out of block characters: "██████░░░░ 60%" */
+function bar(percent: number) {
+    const full = Math.round(percent / 10);
+    return `\`${"█".repeat(full)}${"░".repeat(10 - full)}\` ${percent}%`;
+}
+
+/** What a progress line from native.ts reads as: "video 42%", "audio 90%", "merge" or "" */
+function progressText(p: string) {
+    const m = /^(video|audio) (\d+)%$/.exec(p);
+    if (m) return `Downloading the ${m[1]} ${bar(+m[2])}`;
+    if (p === "merge") return "Putting the video together…";
+    return "Downloading the video…";
+}
+
+let jobs = 0;
+
 async function share(link: string, edit: boolean, channel: Channel) {
     const say = (content: string) => sendBotMessage(channel.id, { content });
     const limit = getUploadLimit(channel).bytes;
 
-    if (postId(link) && isX(link) || isPin(link)) {
-        const files = await directFiles(link);
-        const toEdit = edit ? files.filter(isVideo) : [];
-        upload(files.filter(f => !toEdit.includes(f)), channel);
-        toEdit.forEach(f => openCompressModal(f, channel));
-        return;
-    }
+    // One status message, updated in place and removed when the file is ready
+    const status = say("Getting the post…");
+    const setStatus = (content: string) => status.content !== content && updateMessage(channel.id, status.id, { content });
+    const clearStatus = () => FluxDispatcher.dispatch({ type: "MESSAGE_DELETE", channelId: channel.id, id: status.id, mlDeleted: true });
 
-    if (!/^https?:\/\//i.test(link)) return say("That isn't a link.");
-    say("Downloading the video…");
-    const got = await Native.fetchWithYtDlp(link, settings.store.ffmpegPath, settings.store.shareCookies);
-    let handedToWindow = false;
     try {
-        const parts: BlobPart[] = [];
-        for (let off = 0; off < got.size; off += CHUNK)
-            parts.push(await Native.readChunk(got.id, off, Math.min(CHUNK, got.size - off)) as Uint8Array<ArrayBuffer>);
-        const file = new File(parts, got.name, { type: "video/mp4" });
-        if (edit || file.size > limit) {
-            handedToWindow = true;
-            openCompressModal(file, channel, got.id);
-        } else upload([file], channel);
-    } finally {
-        if (!handedToWindow) Native.deleteFile(got.id);
+        if (postId(link) && isX(link) || isPin(link)) {
+            const files = await directFiles(link);
+            clearStatus();
+            const toEdit = edit ? files.filter(isVideo) : [];
+            upload(files.filter(f => !toEdit.includes(f)), channel);
+            toEdit.forEach(f => openCompressModal(f, channel));
+            return;
+        }
+
+        if (!/^https?:\/\//i.test(link)) throw new Error("That isn't a link.");
+        setStatus("Downloading the video…");
+        const job = `share-${Date.now()}-${++jobs}`;
+        const poll = setInterval(() => Native.ytDlpProgress(job).then(p => setStatus(progressText(p)), () => { }), 500);
+        let got: Awaited<ReturnType<typeof Native.fetchWithYtDlp>>;
+        try {
+            got = await Native.fetchWithYtDlp(link, settings.store.ffmpegPath, settings.store.shareCookies, job);
+        } finally {
+            clearInterval(poll);
+        }
+        let handedToWindow = false;
+        try {
+            const parts: BlobPart[] = [];
+            for (let off = 0; off < got.size; off += CHUNK)
+                parts.push(await Native.readChunk(got.id, off, Math.min(CHUNK, got.size - off)) as Uint8Array<ArrayBuffer>);
+            const file = new File(parts, got.name, { type: "video/mp4" });
+            clearStatus();
+            if (edit || file.size > limit) {
+                handedToWindow = true;
+                openCompressModal(file, channel, got.id);
+            } else upload([file], channel);
+        } finally {
+            if (!handedToWindow) Native.deleteFile(got.id);
+        }
+    } catch (e) {
+        clearStatus();
+        throw e;
     }
 }
 
-export const shareCommand: Command = {
-    name: "share",
-    description: "Post the video, GIF or images behind a link (X, Pinterest, YouTube, TikTok, Instagram, Reddit...) as files",
-    inputType: ApplicationCommandInputType.BUILT_IN,
-    options: [{
-        name: "link",
-        description: "Link to the post or video",
-        type: ApplicationCommandOptionType.STRING,
-        required: true,
-    }, {
-        name: "edit",
-        description: "Open the trim and compress window for the video first",
-        type: ApplicationCommandOptionType.BOOLEAN,
-        required: false,
-    }],
-    execute: (opts, ctx) => {
-        const link = findOption(opts, "link", "").trim();
-        const edit = findOption(opts, "edit", false);
-        // After the command has finished: Discord clears the message box then, attachments included
-        setTimeout(() => share(link, edit, ctx.channel).catch(e => {
-            logger.error("Could not share", link, e);
-            sendBotMessage(ctx.channel.id, { content: errText(e) });
-        }), 10);
-    },
-};
+function command(name: string, description: string, edit: boolean): Command {
+    return {
+        name,
+        description,
+        inputType: ApplicationCommandInputType.BUILT_IN,
+        options: [{
+            name: "link",
+            description: "Link to the post or video",
+            type: ApplicationCommandOptionType.STRING,
+            required: true,
+        }],
+        execute: (opts, ctx) => {
+            const link = findOption(opts, "link", "").trim();
+            // After the command has finished: Discord clears the message box then, attachments included
+            setTimeout(() => share(link, edit, ctx.channel).catch(e => {
+                logger.error("Could not share", link, e);
+                sendBotMessage(ctx.channel.id, { content: errText(e) });
+            }), 0);
+        },
+    };
+}
+
+export const shareCommands = [
+    command("share", "Post the video, GIF or images behind a link (X, Pinterest, YouTube, TikTok, Instagram, Reddit...) as files", false),
+    command("shareedit", "Like /share, but open the trim and compress window for the video first", true),
+];
