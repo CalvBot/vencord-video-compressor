@@ -6,6 +6,7 @@
 
 import "./styles.css";
 
+import { Settings } from "@api/Settings";
 import { Logger } from "@utils/Logger";
 import definePlugin, { PluginNative } from "@utils/types";
 import { Channel, Message } from "@vencord/discord-types";
@@ -17,6 +18,7 @@ import { openCompressModal } from "./CompressModal";
 import { cancelJob, dismissJob, onUploadComplete, onUploadError, useJob } from "./jobs";
 import { formatBytes, getUploadLimit, isOwnFile, isVideo } from "./limits";
 import { settings } from "./settings";
+import { shareCommand } from "./share";
 
 const cl = classNameFactory("vc-vidcomp-");
 
@@ -89,9 +91,11 @@ function JobAccessory({ message }: { message: Message; }) {
 
 export default definePlugin({
     name: "VideoCompressor",
-    description: "Compress (and optionally trim) videos so they fit your upload limit. Detects your Nitro tier and catches oversized uploads and Clips before Discord rejects them.",
+    description: "Compress (and optionally trim) videos so they fit your upload limit, and /share <link> to post the video or images behind a link (X, Pinterest, YouTube, TikTok...) as files.",
     authors: [{ name: "CalvBot", id: 0n }],
     settings,
+
+    commands: [shareCommand],
 
 
     patches: [
@@ -129,5 +133,12 @@ export default definePlugin({
 
     start() {
         Native.cleanupStale().catch(() => { });
+        // /share was its own plugin, ShareMedia (before that XMedia): keep its settings once
+        const old = Settings.plugins.ShareMedia ?? Settings.plugins.XMedia;
+        if (old && !settings.store.sharedSettingsMoved) {
+            if (typeof old.sendRightAway === "boolean") settings.store.sendRightAway = old.sendRightAway;
+            if (typeof old.realGifs === "boolean") settings.store.realGifs = old.realGifs;
+            settings.store.sharedSettingsMoved = true;
+        }
     },
 });

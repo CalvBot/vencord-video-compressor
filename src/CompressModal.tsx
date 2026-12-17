@@ -73,7 +73,7 @@ function AudioTracks({ tracks, state, setState, disabled }: { tracks: AudioTrack
     );
 }
 
-function CompressModal({ modalProps, file, channel }: { modalProps: RenderModalProps; file: File; channel: Channel; }) {
+function CompressModal({ modalProps, file, channel, nativeId }: { modalProps: RenderModalProps; file: File; channel: Channel; nativeId?: string; }) {
     const [phase, setPhase] = useState<Phase>({ kind: "loading", text: "Reading file", progress: 0 });
     const [probe, setProbe] = useState<ProbeResult | null>(null);
     const [thumbs, setThumbs] = useState<(string | null)[] | null>(null);
@@ -112,14 +112,19 @@ function CompressModal({ modalProps, file, channel }: { modalProps: RenderModalP
                 Native.getStats().then(s => alive.current && setStats(s)).catch(() => { });
                 Native.resolveEncoder(settings.store.encoder as EncoderPref, ffmpegPath).then(e => alive.current && setEncoder(e)).catch(() => { });
 
-                const ext = file.name.includes(".") ? file.name.split(".").pop()! : "mp4";
-                const id = await Native.createInput(ext);
-                inputId.current = id;
-                for (let off = 0; off < file.size; off += CHUNK) {
-                    if (!alive.current) return;
-                    const buf = await file.slice(off, off + CHUNK).arrayBuffer();
-                    await Native.appendInput(id, new Uint8Array(buf));
-                    setPhase({ kind: "loading", text: "Reading file", progress: Math.min(1, (off + CHUNK) / file.size) });
+                // A video /share downloaded is in the temp folder already
+                let id = nativeId;
+                inputId.current = id ?? null;
+                if (!id) {
+                    const ext = file.name.includes(".") ? file.name.split(".").pop()! : "mp4";
+                    id = await Native.createInput(ext);
+                    inputId.current = id;
+                    for (let off = 0; off < file.size; off += CHUNK) {
+                        if (!alive.current) return;
+                        const buf = await file.slice(off, off + CHUNK).arrayBuffer();
+                        await Native.appendInput(id, new Uint8Array(buf));
+                        setPhase({ kind: "loading", text: "Reading file", progress: Math.min(1, (off + CHUNK) / file.size) });
+                    }
                 }
                 setPhase({ kind: "loading", text: "Analyzing video", progress: 1 });
                 const p = await Native.probe(id, ffmpegPath);
@@ -375,6 +380,7 @@ function Progress({ label, value }: { label: string; value: number; }) {
     );
 }
 
-export function openCompressModal(file: File, channel: Channel) {
-    openModal(props => <CompressModal modalProps={props} file={file} channel={channel} />);
+/** `nativeId`: the file is already in the temp folder under that id (the window then owns it) */
+export function openCompressModal(file: File, channel: Channel, nativeId?: string) {
+    openModal(props => <CompressModal modalProps={props} file={file} channel={channel} nativeId={nativeId} />);
 }

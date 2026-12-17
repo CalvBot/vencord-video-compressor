@@ -1,0 +1,123 @@
+/*
+ * Vencord, a Discord client mod
+ * Copyright (c) 2026 Vendicated and contributors
+ * SPDX-License-Identifier: GPL-3.0-or-later
+ */
+
+// /share <link> [edit]: posts the video, GIF or images behind a link as files, so they play in
+// Discord itself and stay when the post is gone. Posts on X and pins on Pinterest are fetched
+// directly; anything else (YouTube, TikTok, Instagram, Reddit, Twitch clips...) with yt-dlp.
+// A video too big to upload, or any video with `edit`, opens the trim and compress window.
+
+import { ApplicationCommandInputType, ApplicationCommandOptionType, findOption, sendBotMessage } from "@api/Commands";
+import { Command } from "@vencord/discord-types";
+import { Logger } from "@utils/Logger";
+import { PluginNative } from "@utils/types";
+import { Channel } from "@vencord/discord-types";
+import { DraftType, UploadHandler } from "@webpack/common";
+
+import { openCompressModal } from "./CompressModal";
+import { getUploadLimit, isVideo, MB } from "./limits";
+import { settings } from "./settings";
+
+const logger = new Logger("VideoCompressor");
+const Native = VencordNative.pluginHelpers.VideoCompressor as PluginNative<typeof import("./native")>;
+const CHUNK = 8 * MB;
+
+/** The post id in a link to X (x.com, twitter.com and the embed-fixing copies), or a bare id */
+function postId(link: string) {
+    return /(?:^|\/status(?:es)?\/)(\d{5,20})(?:\D|$)/.exec(link)?.[1];
+}
+
+/** A link to Pinterest: pinterest.com and its country sites, or a pin.it short link */
+function isPin(link: string) {
+    return /^(?:https?:\/\/)?(?:[\w-]+\.)*(?:pinterest\.[a-z.]+|pin\.it)\//i.test(link);
+}
+
+/** A link to X or one of the sites that fix its embeds */
+function isX(link: string) {
+    return /^(?:https?:\/\/)?(?:[\w-]+\.)*(?:x|twitter|fxtwitter|vxtwitter|fixupx|fixvx)\.com\//i.test(link) || /^\d{5,20}$/.test(link);
+}
+
+/** Posts the files: at once, or into the message box, as set */
+function upload(files: File[], channel: Channel) {
+    if (!files.length) return;
+    // requireConfirm:false is Discord's instant-upload path, which sends with its own progress bar.
+    // A video over the limit is caught on the way and opens the compress window.
+    (UploadHandler.promptToUpload as any)(files, channel, DraftType.ChannelMessage,
+        settings.store.sendRightAway ? { requireConfirm: false } : undefined);
+}
+
+/** The files of a post on X or a pin on Pinterest */
+async function directFiles(link: string): Promise<File[]> {
+    const media = isPin(link) ? await Native.findPinMedia(link) : await Native.findMedia(postId(link)!);
+    if (!media.length) throw new Error("That post has no video, GIF or image.");
+    const files: File[] = [];
+    for (const m of media) {
+        const got = await Native.download(m.url, m.gif && settings.store.realGifs, settings.store.ffmpegPath);
+        files.push(got.gif
+            ? new File([got.data as Uint8Array<ArrayBuffer>], m.name.replace(/[.]mp4$/, ".gif"), { type: "image/gif" })
+            : new File([got.data as Uint8Array<ArrayBuffer>], m.name, { type: m.type }));
+    }
+    return files;
+}
+
+function errText(e: unknown) {
+    return String((e as Error)?.message ?? e).replace(/^Error invoking remote method '[^']+': (Error: )?/, "");
+}
+
+async function share(link: string, edit: boolean, channel: Channel) {
+    const say = (content: string) => sendBotMessage(channel.id, { content });
+    const limit = getUploadLimit(channel).bytes;
+
+    if (postId(link) && isX(link) || isPin(link)) {
+        const files = await directFiles(link);
+        const toEdit = edit ? files.filter(isVideo) : [];
+        upload(files.filter(f => !toEdit.includes(f)), channel);
+        toEdit.forEach(f => openCompressModal(f, channel));
+        return;
+    }
+
+    if (!/^https?:\/\//i.test(link)) return say("That isn't a link.");
+    say("Downloading the video…");
+    const got = await Native.fetchWithYtDlp(link, settings.store.ffmpegPath);
+    let handedToWindow = false;
+    try {
+        const parts: BlobPart[] = [];
+        for (let off = 0; off < got.size; off += CHUNK)
+            parts.push(await Native.readChunk(got.id, off, Math.min(CHUNK, got.size - off)) as Uint8Array<ArrayBuffer>);
+        const file = new File(parts, got.name, { type: "video/mp4" });
+        if (edit || file.size > limit) {
+            handedToWindow = true;
+            openCompressModal(file, channel, got.id);
+        } else upload([file], channel);
+    } finally {
+        if (!handedToWindow) Native.deleteFile(got.id);
+    }
+}
+
+export const shareCommand: Command = {
+    name: "share",
+    description: "Post the video, GIF or images behind a link (X, Pinterest, YouTube, TikTok, Instagram, Reddit...) as files",
+    inputType: ApplicationCommandInputType.BUILT_IN,
+    options: [{
+        name: "link",
+        description: "Link to the post or video",
+        type: ApplicationCommandOptionType.STRING,
+        required: true,
+    }, {
+        name: "edit",
+        description: "Open the trim and compress window for the video first",
+        type: ApplicationCommandOptionType.BOOLEAN,
+        required: false,
+    }],
+    execute: (opts, ctx) => {
+        const link = findOption(opts, "link", "").trim();
+        const edit = findOption(opts, "edit", false);
+        // After the command has finished: Discord clears the message box then, attachments included
+        setTimeout(() => share(link, edit, ctx.channel).catch(e => {
+            logger.error("Could not share", link, e);
+            sendBotMessage(ctx.channel.id, { content: errText(e) });
+        }), 10);
+    },
+};

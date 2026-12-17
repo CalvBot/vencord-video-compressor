@@ -121,6 +121,22 @@ export const settings = definePluginSettings({
         description: "Folder containing ffmpeg.exe and ffprobe.exe. Leave empty to find it automatically",
         default: "",
     },
+    sendRightAway: {
+        type: OptionType.BOOLEAN,
+        description: "/share: post the files at once. When off, they are added to your message for you to send.",
+        default: true,
+    },
+    realGifs: {
+        type: OptionType.BOOLEAN,
+        description: "/share: post a GIF from X as a GIF file. X only has GIFs as MP4 videos, so this converts them (the file is larger). When off, the MP4 is posted.",
+        default: true,
+    },
+    sharedSettingsMoved: {
+        type: OptionType.BOOLEAN,
+        description: "The old ShareMedia plugin's settings have been copied",
+        default: false,
+        hidden: true,
+    },
     stats: {
         type: OptionType.COMPONENT,
         component: () => <StatsPanel />,

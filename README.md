@@ -1,7 +1,8 @@
 # VideoCompressor
 
 A Vencord plugin. When a video is too big for Discord, it opens a window where you trim and
-compress it to fit, then sends it.
+compress it to fit, then sends it. `/share <link>` posts the video, GIF or images behind a link as
+files.
 
 ## Install
 
@@ -17,3 +18,24 @@ compress it to fit, then sends it.
 - Lets you trim the video, pick which audio tracks to keep and set their volume.
 - Compresses in the background while you keep using Discord, then uploads the result.
 - Uses your NVIDIA card if you have one, otherwise the CPU.
+
+## /share
+
+```
+/share https://www.youtube.com/watch?v=dQw4w9WgXcQ
+/share https://x.com/i/status/1234567890123456789 edit:True
+```
+
+- Takes links to X, Pinterest, YouTube, TikTok, Instagram, Reddit, Twitch clips, Bluesky and most
+  other video sites.
+- Posts the files right away (setting: `sendRightAway`). A video over your upload limit opens the
+  trim and compress window instead.
+- `edit:True` always opens that window for the video, so you can cut it or change its size first.
+- X and Pinterest are fetched directly. Every other site goes through
+  [yt-dlp](https://github.com/yt-dlp/yt-dlp): the plugin uses yours if it's installed, or fetches its
+  own copy the first time and updates it when a site stops working.
+- YouTube also needs [Deno](https://deno.com/) (`winget install DenoLand.Deno`) for yt-dlp to work.
+- Videos come as MP4 at up to 1080p. Anything over 500 MB is refused.
+- GIFs from X are posted as GIF files (setting: `realGifs`). If one would be over 10 MB, the MP4 is
+  posted instead.
+- Posts you can only see when logged in don't work.
