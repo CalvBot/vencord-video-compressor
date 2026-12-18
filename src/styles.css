@@ -13,12 +13,6 @@
     background: #000;
 }
 
-.vc-vidcomp-section {
-    display: flex;
-    flex-direction: column;
-    gap: 8px;
-}
-
 .vc-vidcomp-heading {
     font-size: 12px;
     font-weight: 700;
@@ -27,22 +21,11 @@
     color: var(--header-secondary, var(--text-muted));
 }
 
-.vc-vidcomp-grid {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    gap: 12px;
-}
-
 .vc-vidcomp-row {
     display: flex;
     align-items: center;
     gap: 8px;
     flex-wrap: wrap;
-}
-
-.vc-vidcomp-label {
-    font-size: 13px;
-    color: var(--text-muted);
 }
 
 .vc-vidcomp-input {
@@ -65,31 +48,14 @@ select.vc-vidcomp-input {
     min-width: 260px;
 }
 
-.vc-vidcomp-small {
-    flex: 0 0 90px;
-}
-
 .vc-vidcomp-input:focus {
     outline: 2px solid var(--brand-500, #5865f2);
     outline-offset: -1px;
 }
 
-.vc-vidcomp-input-bad {
-    border-color: var(--status-danger, #da373c);
-}
-
-.vc-vidcomp-muted,
-.vc-vidcomp-info {
+.vc-vidcomp-muted {
     font-size: 13px;
     color: var(--text-muted);
-}
-
-.vc-vidcomp-estimate {
-    font-size: 14px;
-    line-height: 1.4;
-    padding: 10px 12px;
-    border-radius: 8px;
-    background: var(--background-secondary, rgb(0 0 0 / 15%));
 }
 
 .vc-vidcomp-estimate-bad,
@@ -246,11 +212,6 @@ select.vc-vidcomp-input {
     cursor: pointer;
 }
 
-.vc-vidcomp-hint {
-    font-size: 12px;
-    color: var(--text-muted);
-}
-
 /* ---------- audio tracks ---------- */
 
 .vc-vidcomp-tracks {
@@ -362,11 +323,6 @@ select.vc-vidcomp-input {
     flex: 1;
 }
 
-.vc-vidcomp-btn-group {
-    display: flex;
-    gap: 2px;
-}
-
 .vc-vidcomp-btn {
     height: 30px;
     min-width: 32px;
@@ -399,66 +355,10 @@ select.vc-vidcomp-input {
     min-width: 76px;
 }
 
-.vc-vidcomp-clock,
-.vc-vidcomp-clip-len {
+.vc-vidcomp-clock {
     font-family: var(--font-code, monospace);
     font-size: 13px;
     color: var(--text-muted);
-}
-
-.vc-vidcomp-clip-len {
-    color: var(--text-default, var(--text-normal));
-    font-weight: 600;
-}
-
-.vc-vidcomp-clip-len::before {
-    content: "= ";
-    color: var(--text-muted);
-    font-weight: 400;
-}
-
-.vc-vidcomp-time-field {
-    display: flex;
-    align-items: center;
-    height: 30px;
-    border-radius: 6px;
-    border: 1px solid var(--border-subtle, var(--background-modifier-accent));
-    background: var(--input-background, var(--background-tertiary));
-    overflow: hidden;
-}
-
-.vc-vidcomp-time-field:focus-within {
-    border-color: var(--brand-500, #5865f2);
-}
-
-.vc-vidcomp-time-label {
-    padding: 0 6px 0 8px;
-    font-size: 12px;
-    color: var(--text-muted);
-}
-
-.vc-vidcomp-time-input {
-    width: 64px;
-    height: 100%;
-    padding: 0 4px;
-    border: 0;
-    background: none;
-    color: var(--text-default, var(--text-normal));
-    font-family: var(--font-code, monospace);
-    font-size: 13px;
-    outline: none;
-}
-
-.vc-vidcomp-time-field .vc-vidcomp-time-here {
-    height: 100%;
-    border-radius: 0;
-    font-size: 12px;
-    line-height: 28px;
-}
-
-.vc-vidcomp-time-field.vc-vidcomp-input-bad,
-.vc-vidcomp-time-input.vc-vidcomp-input-bad {
-    color: var(--text-danger, #da373c);
 }
 
 /* ---------- encode options ---------- */
@@ -480,10 +380,6 @@ select.vc-vidcomp-input {
     min-width: 0;
     width: 100%;
     flex: 1 1 auto;
-}
-
-.vc-vidcomp-nowrap {
-    flex-wrap: nowrap;
 }
 
 /* ---------- simplified layout ---------- */
