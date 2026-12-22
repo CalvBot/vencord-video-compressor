@@ -94,12 +94,21 @@ async function share(link: string, edit: boolean, channel: Channel) {
 
     try {
         if (postId(link) && isX(link) || isPin(link)) {
-            const files = await directFiles(link);
-            clearStatus();
-            const toEdit = edit ? files.filter(isVideo) : [];
-            upload(files.filter(f => !toEdit.includes(f)), channel);
-            toEdit.forEach(f => openCompressModal(f, channel));
-            return;
+            let files: File[] | null = null;
+            try {
+                files = await directFiles(link);
+            } catch (e) {
+                // X sometimes refuses the direct fetch (error 403); yt-dlp can still get the video
+                if (!isX(link) || !/^https?:\/\//i.test(link)) throw e;
+                logger.warn("Direct fetch failed, trying yt-dlp", link, errText(e));
+            }
+            if (files) {
+                clearStatus();
+                const toEdit = edit ? files.filter(isVideo) : [];
+                upload(files.filter(f => !toEdit.includes(f)), channel);
+                toEdit.forEach(f => openCompressModal(f, channel));
+                return;
+            }
         }
 
         if (!/^https?:\/\//i.test(link)) throw new Error("That isn't a link.");
